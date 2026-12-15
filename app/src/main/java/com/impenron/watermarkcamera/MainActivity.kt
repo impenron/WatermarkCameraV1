@@ -3,27 +3,19 @@ package com.impenron.watermarkcamera
 import android.Manifest
 import android.content.ContentValues
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Rect
-import android.net.Uri
+import android.graphics.*
+import android.location.Location
+import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageCapture
-import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.Preview
+import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -35,154 +27,280 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
-    private lateinit var previewView: PreviewView
     private lateinit var cameraExecutor: ExecutorService
+    private lateinit var previewView: PreviewView
+    private lateinit var overlay: TextView
+    private lateinit var prefs: android.content.SharedPreferences
     private var imageCapture: ImageCapture? = null
-    private var watermarkStyle = 0
+    private var camera: Camera? = null
+    private var frontCamera = false
+    private var torchOn = false
+    private var watermarkMode = 0
+    private var countdownSeconds = 0
+    private var locationText = "地点未设置"
+    private var remark = "考勤打卡"
+    private var showTime = true
+    private var showLocation = true
+    private var showCoordinates = false
+    private var showWeather = false
+    private var showRemark = true
+    private var saveOriginal = false
+    private var logoEnabled = true
+    private var shutterSound = true
 
-    private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) startCamera() else toast("需要相机权限才能拍照")
-        }
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) startCamera() else toast("需要相机权限才能使用")
+    }
+    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (it.values.any { granted -> granted }) updateLocation()
+        else toast("未授予定位权限，将使用手动地点")
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         cameraExecutor = Executors.newSingleThreadExecutor()
-        buildUi()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED) startCamera()
-        else permissionLauncher.launch(Manifest.permission.CAMERA)
+        prefs = getSharedPreferences("camera_settings", MODE_PRIVATE)
+        loadPrefs()
+        buildCameraUi()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
+        else cameraPermission.launch(Manifest.permission.CAMERA)
     }
 
-    private fun buildUi() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+    private fun loadPrefs() {
+        showTime = prefs.getBoolean("time", true)
+        showLocation = prefs.getBoolean("location", true)
+        showCoordinates = prefs.getBoolean("coordinates", false)
+        showWeather = prefs.getBoolean("weather", false)
+        showRemark = prefs.getBoolean("remark_on", true)
+        remark = prefs.getString("remark_text", "白班17#彭荣") ?: "白班17#彭荣"
+        locationText = prefs.getString("location_text", "地点未设置") ?: "地点未设置"
+        saveOriginal = prefs.getBoolean("original", false)
+        logoEnabled = prefs.getBoolean("logo", true)
+        shutterSound = prefs.getBoolean("sound", true)
+    }
+
+    private fun buildCameraUi() {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(12, 12, 12, 12) }
+        top.addView(tool("⚙\n设置") { showSystemSettings() }, weight())
+        top.addView(tool("◷\n倒计时") { chooseCountdown() }, weight())
+        top.addView(tool("ϟ\n闪光灯") { toggleTorch() }, weight())
+        top.addView(tool("▣\n翻转") { frontCamera = !frontCamera; startCamera() }, weight())
+        root.addView(top, LinearLayout.LayoutParams(-1, 76))
+
+        val frame = FrameLayout(this)
+        previewView = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+        frame.addView(previewView, FrameLayout.LayoutParams(-1, -1))
+        val focus = TextView(this).apply { text = "＋"; textSize = 38f; setTextColor(0xCCFFFFFF.toInt()); gravity = Gravity.CENTER }
+        frame.addView(focus, FrameLayout.LayoutParams(100, 100, Gravity.CENTER))
+        overlay = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 15f; setPadding(12, 10, 12, 10)
+            setBackgroundColor(0x66000000); text = watermarkText()
         }
-        previewView = PreviewView(this).apply {
-            scaleType = PreviewView.ScaleType.FILL_CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-            )
-        }
-        root.addView(previewView)
-        val watermark = TextView(this).apply {
-            text = watermarkLabel()
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            setPadding(18, 12, 18, 12)
-            setBackgroundColor(0x66000000)
-            gravity = Gravity.CENTER
-        }
-        root.addView(watermark, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(12, 16, 12, 22)
-            setBackgroundColor(Color.BLACK)
-        }
-        val styleButton = Button(this).apply {
-            text = "切换水印"
-            setOnClickListener {
-                watermarkStyle = (watermarkStyle + 1) % 3
-                watermark.text = watermarkLabel()
-            }
-        }
-        val captureButton = Button(this).apply {
-            text = "拍照"
-            textSize = 18f
+        frame.addView(overlay, FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val bottom = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(8, 14, 8, 18) }
+        bottom.addView(tool("▧\n相册") { openAlbum() }, weight())
+        bottom.addView(tool("➤\n地点") { editLocation() }, weight())
+        val shutter = Button(this).apply {
+            text = "◯"; textSize = 42f; setTextColor(Color.WHITE)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
             setOnClickListener { takePhoto() }
         }
-        controls.addView(styleButton, LinearLayout.LayoutParams(0, 58, 1f))
-        controls.addView(captureButton, LinearLayout.LayoutParams(0, 58, 1f))
-        root.addView(controls)
+        bottom.addView(shutter, LinearLayout.LayoutParams(0, 86, 1.5f))
+        bottom.addView(tool("◌\n滤镜") { chooseFilter() }, weight())
+        bottom.addView(tool("▤\n水印") { chooseWatermark() }, weight())
+        root.addView(bottom, LinearLayout.LayoutParams(-1, 112))
         setContentView(root)
     }
 
-    private fun watermarkLabel(): String {
-        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
-        return when (watermarkStyle) {
-            0 -> "$time  |  水印相机"
-            1 -> "实景记录  |  $time"
-            else -> "自定义记录  |  $time"
-        }
+    private fun weight() = LinearLayout.LayoutParams(0, 60, 1f)
+    private fun tool(label: String, action: () -> Unit) = TextView(this).apply {
+        text = label; gravity = Gravity.CENTER; textSize = 14f; setTextColor(Color.WHITE)
+        setOnClickListener { action() }
     }
 
     private fun startCamera() {
-        val providerFuture = ProcessCameraProvider.getInstance(this)
-        providerFuture.addListener({
-            val provider = providerFuture.get()
-            val preview = Preview.Builder().build().also {
-                it.setSurfaceProvider(previewView.surfaceProvider)
-            }
-            imageCapture = ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            val provider = future.get()
+            val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+            imageCapture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .setFlashMode(if (torchOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF).build()
             try {
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
-            } catch (e: Exception) {
-                toast("相机启动失败：${e.localizedMessage}")
-            }
+                camera = provider.bindToLifecycle(this,
+                    if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA,
+                    preview, imageCapture)
+            } catch (e: Exception) { toast("相机启动失败：${e.localizedMessage}") }
         }, ContextCompat.getMainExecutor(this))
     }
 
+    private fun watermarkText(): String {
+        val date = SimpleDateFormat("yyyy.MM.dd  EEEE", Locale.CHINA).format(Date())
+        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        return buildList {
+            add("打卡记录  $time")
+            if (showTime) add(date)
+            if (showLocation) add(locationText)
+            if (showCoordinates) add("GPS 坐标已启用")
+            if (showWeather) add("天气信息暂不可用")
+            if (showRemark) add("❞ $remark")
+            if (logoEnabled) add("证 水印相机记录")
+        }.joinToString("\n")
+    }
+
+    private fun refreshOverlay() { if (::overlay.isInitialized) overlay.text = watermarkText() }
+
     private fun takePhoto() {
+        if (countdownSeconds > 0) {
+            val seconds = countdownSeconds
+            Toast.makeText(this, "${seconds} 秒后拍照", Toast.LENGTH_SHORT).show()
+            android.os.Handler(mainLooper).postDelayed({ captureNow() }, seconds * 1000L)
+        } else captureNow()
+    }
+
+    private fun captureNow() {
         val capture = imageCapture ?: run { toast("相机尚未准备好"); return }
         val temp = File(cacheDir, "capture_${System.currentTimeMillis()}.jpg")
-        val options = ImageCapture.OutputFileOptions.Builder(temp).build()
-        capture.takePicture(options, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
-            override fun onError(exception: ImageCaptureException) {
-                runOnUiThread { toast("拍照失败：${exception.message}") }
-            }
-            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                try {
-                    val bitmap = BitmapFactory.decodeFile(temp.absolutePath)
-                        ?: throw IllegalStateException("无法读取照片")
-                    val mutable = bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
-                    val canvas = Canvas(mutable)
-                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.WHITE
-                        textSize = (mutable.width * 0.035f).coerceAtLeast(28f)
-                        setShadowLayer(4f, 2f, 2f, Color.BLACK)
+        capture.takePicture(ImageCapture.OutputFileOptions.Builder(temp).build(), cameraExecutor,
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onError(exception: ImageCaptureException) { runOnUiThread { toast("拍照失败：${exception.message}") } }
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    try {
+                        val original = BitmapFactory.decodeFile(temp.absolutePath) ?: error("无法读取照片")
+                        val mutable = original.copy(Bitmap.Config.ARGB_8888, true)
+                        val canvas = Canvas(mutable)
+                        val scale = mutable.width / 900f
+                        val lines = watermarkText().split("\n")
+                        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.WHITE; textSize = 28f * scale; setShadowLayer(4f, 2f, 2f, Color.BLACK)
+                        }
+                        val lineHeight = paint.textSize * 1.45f
+                        val blockHeight = lineHeight * lines.size + 28f * scale
+                        canvas.drawRect(0f, mutable.height - blockHeight, mutable.width.toFloat(), mutable.height.toFloat(),
+                            Paint().apply { color = 0x77000000 })
+                        lines.forEachIndexed { index, line ->
+                            canvas.drawText(line, 24f * scale, mutable.height - blockHeight + lineHeight * (index + 1), paint)
+                        }
+                        saveBitmap(mutable, "Watermark_${System.currentTimeMillis()}.jpg")
+                        if (saveOriginal) saveBitmap(original, "Original_${System.currentTimeMillis()}.jpg")
+                        original.recycle(); mutable.recycle(); temp.delete()
+                        runOnUiThread { toast("照片已保存到 Pictures/WatermarkCamera") }
+                    } catch (e: Exception) {
+                        temp.delete(); runOnUiThread { toast("保存失败：${e.localizedMessage}") }
                     }
-                    val label = watermarkLabel()
-                    val bounds = Rect()
-                    paint.getTextBounds(label, 0, label.length, bounds)
-                    val y = mutable.height - 36f
-                    val bg = Paint().apply { color = 0x77000000 }
-                    canvas.drawRect(0f, y - bounds.height() - 24f, mutable.width.toFloat(), mutable.height.toFloat(), bg)
-                    canvas.drawText(label, 28f, y - 8f, paint)
-                    val name = "Watermark_${System.currentTimeMillis()}.jpg"
-                    val values = ContentValues().apply {
-                        put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/WatermarkCamera")
-                    }
-                    val uri: Uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                        ?: throw IllegalStateException("无法创建相册文件")
-                    contentResolver.openOutputStream(uri)?.use { stream ->
-                        if (!mutable.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, stream))
-                            throw IllegalStateException("照片保存失败")
-                    } ?: throw IllegalStateException("无法写入相册")
-                    bitmap.recycle()
-                    mutable.recycle()
-                    temp.delete()
-                    runOnUiThread { toast("已保存到相册：$name") }
-                } catch (e: Exception) {
-                    temp.delete()
-                    runOnUiThread { toast("保存失败：${e.localizedMessage}") }
                 }
-            }
-        })
+            })
     }
 
+    private fun saveBitmap(bitmap: android.graphics.Bitmap, name: String) {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name); put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/WatermarkCamera")
+        }
+        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("无法创建相册文件")
+        contentResolver.openOutputStream(uri)?.use {
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it)) error("照片写入失败")
+        } ?: error("无法写入相册")
+    }
+
+    private fun chooseCountdown() {
+        val items = arrayOf("关闭", "3 秒", "5 秒", "10 秒")
+        android.app.AlertDialog.Builder(this).setTitle("倒计时").setItems(items) { _, which ->
+            countdownSeconds = when (which) { 1 -> 3; 2 -> 5; 3 -> 10; else -> 0 }
+        }.show()
+    }
+    private fun toggleTorch() {
+        torchOn = !torchOn
+        try { camera?.cameraControl?.enableTorch(torchOn) } catch (_: Exception) { toast("当前摄像头不支持闪光灯") }
+    }
+    private fun chooseWatermark() {
+        val items = arrayOf("考勤打卡", "时间地点", "简洁时间")
+        android.app.AlertDialog.Builder(this).setTitle("水印模板").setItems(items) { _, which ->
+            watermarkMode = which
+            showTime = true
+            if (which == 2) { showLocation = false; showRemark = false }
+            else if (which == 0) { showLocation = true; showRemark = true }
+            refreshOverlay()
+        }.show()
+    }
+    private fun chooseFilter() {
+        android.app.AlertDialog.Builder(this).setTitle("滤镜").setItems(arrayOf("原图", "黑白", "暖色")) { _, which ->
+            toast(if (which == 0) "已选择原图" else "滤镜预览将在后续版本完善")
+        }.show()
+    }
+    private fun editLocation() {
+        val input = EditText(this).apply { setText(locationText); hint = "输入地点名称" }
+        android.app.AlertDialog.Builder(this).setTitle("地点").setView(input)
+            .setPositiveButton("保存") { _, _ -> locationText = input.text.toString().ifBlank { "地点未设置" }; prefs.edit().putString("location_text", locationText).apply(); refreshOverlay() }
+            .setNeutralButton("获取当前位置") { _, _ -> requestLocation() }.setNegativeButton("取消", null).show()
+    }
+    private fun requestLocation() {
+        val permissions = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (permissions.any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }) updateLocation()
+        else locationPermission.launch(permissions)
+    }
+    @Suppress("MissingPermission")
+    private fun updateLocation() {
+        try {
+            val manager = getSystemService(LOCATION_SERVICE) as LocationManager
+            val loc: Location? = manager.getProviders(true).asSequence().mapNotNull { provider ->
+                try { manager.getLastKnownLocation(provider) } catch (_: Exception) { null }
+            }.maxByOrNull { it.time }
+            if (loc != null) {
+                locationText = String.format(Locale.getDefault(), "%.5f, %.5f", loc.latitude, loc.longitude)
+                prefs.edit().putString("location_text", locationText).apply(); refreshOverlay()
+                toast("已更新定位")
+            } else toast("暂时没有可用定位，请到室外或手动输入地点")
+        } catch (_: Exception) { toast("获取定位失败") }
+    }
+
+    private fun showSystemSettings() {
+        val scroll = ScrollView(this)
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 8) }
+        scroll.addView(panel)
+        fun toggle(title: String, key: String, initial: Boolean, changed: (Boolean) -> Unit) {
+            val sw = Switch(this).apply { text = title; isChecked = initial; textSize = 17f; setPadding(0, 12, 0, 12)
+                setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(key, checked).apply(); changed(checked); refreshOverlay() } }
+            panel.addView(sw)
+        }
+        panel.addView(TextView(this).apply { text = "账号与隐私\n我的账号   ›\n个人信息   ›\n隐私   ›"; textSize = 17f; setPadding(0, 12, 0, 20) })
+        toggle("快门声", "sound", shutterSound) { shutterSound = it }
+        toggle("拍照时保存原图", "original", saveOriginal) { saveOriginal = it }
+        toggle("右下角 Logo 水印", "logo", logoEnabled) { logoEnabled = it }
+        panel.addView(TextView(this).apply { text = "保存路径：Pictures/WatermarkCamera\n照片方向校正：自动\n照片分辨率：相机默认"; textSize = 16f; setPadding(0, 18, 0, 18) })
+        panel.addView(Button(this).apply { text = "考勤打卡水印设置"; setOnClickListener { showAttendanceSettings() } })
+        panel.addView(TextView(this).apply { text = "反馈\n使用技巧\n关于\n用户服务协议\n个人信息收集清单\n第三方信息共享清单"; textSize = 16f; setPadding(0, 18, 0, 18) })
+        android.app.AlertDialog.Builder(this).setTitle("设置").setView(scroll).setPositiveButton("完成", null).show()
+    }
+
+    private fun showAttendanceSettings() {
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 8) }
+        fun toggle(label: String, key: String, value: Boolean, update: (Boolean) -> Unit) {
+            panel.addView(Switch(this).apply { text = label; isChecked = value; setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(key, checked).apply(); update(checked); refreshOverlay() } })
+        }
+        toggle("拍摄时间", "time", showTime) { showTime = it }
+        toggle("地点", "location", showLocation) { showLocation = it }
+        toggle("经纬度", "coordinates", showCoordinates) { showCoordinates = it }
+        toggle("天气", "weather", showWeather) { showWeather = it }
+        toggle("备注", "remark_on", showRemark) { showRemark = it }
+        panel.addView(Button(this).apply { text = "编辑地点"; setOnClickListener { editLocation() } })
+        panel.addView(Button(this).apply { text = "编辑备注"; setOnClickListener {
+            val input = EditText(this@MainActivity).apply { setText(remark) }
+            android.app.AlertDialog.Builder(this@MainActivity).setTitle("备注").setView(input)
+                .setPositiveButton("保存") { _, _ -> remark = input.text.toString(); prefs.edit().putString("remark_text", remark).apply(); refreshOverlay() }.setNegativeButton("取消", null).show()
+        } })
+        android.app.AlertDialog.Builder(this).setTitle("考勤打卡").setView(panel).setPositiveButton("完成", null).show()
+    }
+
+    private fun openAlbum() {
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+            setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*"); addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try { startActivity(intent) } catch (_: Exception) { toast("未找到相册应用") }
+    }
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-
-    override fun onDestroy() {
-        super.onDestroy()
-        cameraExecutor.shutdown()
-    }
+    override fun onDestroy() { super.onDestroy(); cameraExecutor.shutdown() }
 }
