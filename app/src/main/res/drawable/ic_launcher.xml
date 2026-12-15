@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#0A162D" android:pathData="M12,0 L96,0 Q108,0 108,12 L108,96 Q108,108 96,108 L12,108 Q0,108 0,96 L0,12 Q0,0 12,0 Z"/>
+    <path android:fillColor="#142A4B" android:pathData="M12,0 L96,0 Q108,0 108,12 L108,20 Q54,5 0,30 L0,12 Q0,0 12,0 Z"/>
+    <path android:fillColor="#AFC5E8" android:pathData="M46,12 A36,36 0,1 0,46 84 A36,36 0,1 0,46 12 M46,19 A29,29 0,1 1,46 77 A29,29 0,1 1,46 19"/>
+    <path android:fillColor="#071326" android:pathData="M46,23 A26,26 0,1 0,46 75 A26,26 0,1 0,46 23"/>
+    <path android:fillColor="#087CEB" android:pathData="M46,24 L57,31 L46,49 L29,39 Z"/>
+    <path android:fillColor="#19B7F4" android:pathData="M57,31 L70,44 L50,51 L46,49 Z"/>
+    <path android:fillColor="#354BEA" android:pathData="M70,44 L68,61 L49,53 L50,51 Z"/>
+    <path android:fillColor="#08A6C9" android:pathData="M68,61 L54,73 L44,54 L49,53 Z"/>
+    <path android:fillColor="#1466C8" android:pathData="M54,73 L35,68 L42,51 L44,54 Z"/>
+    <path android:fillColor="#0C3B83" android:pathData="M35,68 L24,51 L42,48 L42,51 Z"/>
+    <path android:fillColor="#FF9B24" android:pathData="M46,35 C37,35 31,42 31,50 C31,61 46,75 46,75 C46,75 61,61 61,50 C61,42 55,35 46,35 Z"/>
+    <path android:fillColor="#FFF0A6" android:pathData="M46,42 A8,8 0,1 0,46 58 A8,8 0,1 0,46 42"/>
+    <path android:fillColor="#101C32" android:pathData="M58,72 Q58,68 63,68 L99,68 Q104,68 104,73 L104,94 Q104,99 99,99 L63,99 Q58,99 58,94 Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M69,75 A7,7 0,1 0,69 89 A7,7 0,1 0,69 75 M69,78 A4,4 0,1 1,69 86 A4,4 0,1 1,69 78"/>
+    <path android:fillColor="#DCE8FA" android:pathData="M80,76 L98,76 L98,79 L80,79 Z M80,83 L94,83 L94,86 L80,86 Z M80,90 L91,90 L91,93 L80,93 Z"/>
+    <path android:fillColor="#FFB23E" android:pathData="M89,8 A4,4 0,1 0,89 16 A4,4 0,1 0,89 8"/>
+</vector>
