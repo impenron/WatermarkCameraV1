@@ -80,6 +80,120 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildCameraUi() {
+        if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            buildLandscapeCameraUi()
+        } else {
+            buildPortraitCameraUi()
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun buildLandscapeCameraUi() {
+        val navy = Color.rgb(10, 16, 29)
+        val panel = Color.rgb(17, 25, 42)
+        val accent = Color.rgb(255, 153, 45)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(navy)
+        }
+
+        val frame = FrameLayout(this)
+        previewView = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+        frame.addView(previewView, FrameLayout.LayoutParams(-1, -1))
+        val focus = TextView(this).apply {
+            text = "＋"; textSize = 32f; setTextColor(0xAAFFFFFF.toInt()); gravity = Gravity.CENTER
+        }
+        frame.addView(focus, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER))
+        overlay = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 12f; setPadding(dp(14), dp(10), dp(14), dp(10))
+            setLineSpacing(dp(2).toFloat(), 1f)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xCC111827.toInt()); cornerRadius = dp(14).toFloat()
+                setStroke(1, 0x55FFFFFF)
+            }
+            text = watermarkText()
+        }
+        val overlayParams = FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+        overlayParams.setMargins(dp(12), 0, dp(12), dp(12))
+        frame.addView(overlay, overlayParams)
+        root.addView(frame, LinearLayout.LayoutParams(0, -1, 1f))
+
+        val side = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackgroundColor(panel)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            text = "印记相机"; textSize = 17f; setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(headerAction("⚙", "设置") { showSystemSettings() })
+        side.addView(header, LinearLayout.LayoutParams(-1, dp(42)))
+
+        side.addView(TextView(this).apply {
+            text = "拍摄工具"; textSize = 12f; setTextColor(0xFF91A0B8.toInt())
+        })
+        val tools = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        tools.addView(headerAction("◷", "倒计时") { chooseCountdown() }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        tools.addView(headerAction(if (torchOn) "ϟ" else "⚡", "闪光灯") { toggleTorch() }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        tools.addView(headerAction("↻", "翻转") { frontCamera = !frontCamera; startCamera() }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        side.addView(tools)
+
+        side.addView(TextView(this).apply {
+            text = "水印模板"; textSize = 13f; setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(8), 0, dp(6))
+        })
+        side.addView(templateChip("考勤打卡", true) {
+            watermarkMode = 0; showTime = true; showLocation = true; showRemark = true; refreshOverlay()
+        })
+        side.addView(templateChip("时间地点", false) {
+            watermarkMode = 1; showTime = true; showLocation = true; showRemark = false; refreshOverlay()
+        })
+        side.addView(templateChip("简洁时间", false) {
+            watermarkMode = 2; showTime = true; showLocation = false; showRemark = false; refreshOverlay()
+        })
+        side.addView(TextView(this).apply {
+            text = "编辑水印  ›"; textSize = 12f; gravity = Gravity.CENTER
+            setTextColor(0xFFFFB45C.toInt()); setPadding(0, dp(8), 0, dp(8))
+            setOnClickListener { showAttendanceSettings() }
+        })
+        val spacer = View(this)
+        side.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
+
+        val shutter = FrameLayout(this).apply {
+            contentDescription = "拍照"
+            setOnClickListener { takePhoto() }
+        }
+        shutter.addView(View(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.WHITE)
+            }
+        }, FrameLayout.LayoutParams(dp(70), dp(70), Gravity.CENTER))
+        shutter.addView(View(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(accent); setStroke(dp(3), Color.WHITE)
+            }
+        }, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER))
+        side.addView(shutter, LinearLayout.LayoutParams(-1, dp(78)))
+        side.addView(bottomAction("▧", "打开相册") { openAlbum() }, LinearLayout.LayoutParams(-1, dp(44)))
+        side.addView(bottomAction("⌖", "设置地点") { editLocation() }, LinearLayout.LayoutParams(-1, dp(44)))
+        root.addView(side, LinearLayout.LayoutParams(dp(220), -1))
+        setContentView(root)
+    }
+
+    private fun buildPortraitCameraUi() {
         val navy = Color.rgb(10, 16, 29)
         val panel = Color.rgb(17, 25, 42)
         val accent = Color.rgb(255, 153, 45)
@@ -253,8 +367,8 @@ class MainActivity : ComponentActivity() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             val provider = future.get()
-            val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-            imageCapture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            val preview = Preview.Builder().setTargetRotation(previewView.display.rotation).build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+            imageCapture = ImageCapture.Builder().setTargetRotation(previewView.display.rotation).setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                 .setFlashMode(if (torchOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF).build()
             try {
                 provider.unbindAll()
