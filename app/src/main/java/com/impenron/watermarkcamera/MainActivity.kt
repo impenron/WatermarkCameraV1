@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var overlay: TextView
     private lateinit var prefs: android.content.SharedPreferences
     private var imageCapture: ImageCapture? = null
-    private var camera: Camera? = null
+    private var camera: androidx.camera.core.Camera? = null
     private var frontCamera = false
     private var torchOn = false
     private var watermarkMode = 0
