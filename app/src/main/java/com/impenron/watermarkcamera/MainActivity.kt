@@ -80,39 +80,167 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildCameraUi() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
-        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(12, 12, 12, 12) }
-        top.addView(tool("⚙\n设置") { showSystemSettings() }, weight())
-        top.addView(tool("◷\n倒计时") { chooseCountdown() }, weight())
-        top.addView(tool("ϟ\n闪光灯") { toggleTorch() }, weight())
-        top.addView(tool("▣\n翻转") { frontCamera = !frontCamera; startCamera() }, weight())
-        root.addView(top, LinearLayout.LayoutParams(-1, 76))
+        val navy = Color.rgb(10, 16, 29)
+        val panel = Color.rgb(17, 25, 42)
+        val accent = Color.rgb(255, 153, 45)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(navy)
+        }
 
+        // Premium camera header
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(18, 10, 18, 10)
+            setBackgroundColor(navy)
+        }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(TextView(this).apply {
+            text = "印记相机"; setTextColor(Color.WHITE); textSize = 20f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        })
+        brand.addView(TextView(this).apply {
+            text = "每一张照片，都有据可记"; setTextColor(0xFF91A0B8.toInt()); textSize = 11f
+        })
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(headerAction("◷", "倒计时") { chooseCountdown() })
+        header.addView(headerAction(if (torchOn) "ϟ" else "⚡", "闪光灯") { toggleTorch() })
+        header.addView(headerAction("↻", "切换") { frontCamera = !frontCamera; startCamera() })
+        header.addView(headerAction("⚙", "设置") { showSystemSettings() })
+        root.addView(header, LinearLayout.LayoutParams(-1, 66))
+
+        // Live camera preview with a readable watermark preview card
         val frame = FrameLayout(this)
         previewView = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
         frame.addView(previewView, FrameLayout.LayoutParams(-1, -1))
-        val focus = TextView(this).apply { text = "＋"; textSize = 38f; setTextColor(0xCCFFFFFF.toInt()); gravity = Gravity.CENTER }
-        frame.addView(focus, FrameLayout.LayoutParams(100, 100, Gravity.CENTER))
-        overlay = TextView(this).apply {
-            setTextColor(Color.WHITE); textSize = 15f; setPadding(12, 10, 12, 10)
-            setBackgroundColor(0x66000000); text = watermarkText()
+        val focus = TextView(this).apply {
+            text = "＋"; textSize = 36f; setTextColor(0xAAFFFFFF.toInt()); gravity = Gravity.CENTER
         }
-        frame.addView(overlay, FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        frame.addView(focus, FrameLayout.LayoutParams(76, 76, Gravity.CENTER))
+        overlay = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 13f; setPadding(16, 12, 16, 12)
+            setLineSpacing(3f, 1f)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xCC111827.toInt()); cornerRadius = 16f * resources.displayMetrics.density
+                setStroke(1, 0x55FFFFFF)
+            }
+            text = watermarkText()
+        }
+        val overlayParams = FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+        overlayParams.setMargins(14, 0, 14, 16)
+        frame.addView(overlay, overlayParams)
         root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val bottom = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(8, 14, 8, 18) }
-        bottom.addView(tool("▧\n相册") { openAlbum() }, weight())
-        bottom.addView(tool("➤\n地点") { editLocation() }, weight())
-        val shutter = Button(this).apply {
-            text = "◯"; textSize = 42f; setTextColor(Color.WHITE)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
-            setOnClickListener { takePhoto() }
+        // Template selector
+        val controlPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(14, 10, 14, 12)
+            setBackgroundColor(panel)
         }
-        bottom.addView(shutter, LinearLayout.LayoutParams(0, 86, 1.5f))
-        bottom.addView(tool("◌\n滤镜") { chooseFilter() }, weight())
-        bottom.addView(tool("▤\n水印") { chooseWatermark() }, weight())
-        root.addView(bottom, LinearLayout.LayoutParams(-1, 112))
+        val templateHeading = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        templateHeading.addView(TextView(this).apply {
+            text = "水印模板"; textSize = 14f; setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        templateHeading.addView(TextView(this).apply {
+            text = "编辑水印  ›"; textSize = 12f; setTextColor(0xFFFFB45C.toInt())
+            setOnClickListener { showAttendanceSettings() }
+        })
+        controlPanel.addView(templateHeading)
+        val templates = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 9, 0, 10)
+        }
+        templates.addView(templateChip("考勤打卡", true) {
+            watermarkMode = 0; showTime = true; showLocation = true; showRemark = true; refreshOverlay()
+        })
+        templates.addView(templateChip("时间地点", false) {
+            watermarkMode = 1; showTime = true; showLocation = true; showRemark = false; refreshOverlay()
+        })
+        templates.addView(templateChip("简洁时间", false) {
+            watermarkMode = 2; showTime = true; showLocation = false; showRemark = false; refreshOverlay()
+        })
+        controlPanel.addView(templates)
+
+        // Camera shutter row: gallery / large visible shutter / switch camera
+        val actions = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(2, 2, 2, 0)
+        }
+        actions.addView(bottomAction("▧", "相册") { openAlbum() }, LinearLayout.LayoutParams(0, 68, 1f))
+        val shutterWrap = FrameLayout(this)
+        val shutterOuter = View(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.WHITE)
+            }
+        }
+        shutterWrap.addView(shutterOuter, FrameLayout.LayoutParams(72, 72, Gravity.CENTER))
+        val shutterInner = View(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(accent)
+                setStroke(3, Color.WHITE)
+            }
+        }
+        shutterWrap.addView(shutterInner, FrameLayout.LayoutParams(60, 60, Gravity.CENTER))
+        shutterWrap.setOnClickListener { takePhoto() }
+        shutterWrap.contentDescription = "拍照"
+        actions.addView(shutterWrap, LinearLayout.LayoutParams(0, 82, 1.4f))
+        actions.addView(bottomAction("⌖", "地点") { editLocation() }, LinearLayout.LayoutParams(0, 68, 1f))
+        actions.addView(bottomAction("⇄", "翻转") { frontCamera = !frontCamera; startCamera() }, LinearLayout.LayoutParams(0, 68, 1f))
+        controlPanel.addView(actions)
+        root.addView(controlPanel, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(root)
+    }
+
+    private fun headerAction(symbol: String, label: String, action: () -> Unit): View {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(8, 2, 8, 2)
+            addView(TextView(this@MainActivity).apply {
+                text = symbol; textSize = 22f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = label; textSize = 10f; gravity = Gravity.CENTER; setTextColor(0xFFB7C2D5.toInt())
+            })
+            setOnClickListener { action() }
+        }
+    }
+
+    private fun bottomAction(symbol: String, label: String, action: () -> Unit): View {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            addView(TextView(this@MainActivity).apply {
+                text = symbol; textSize = 25f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = label; textSize = 11f; gravity = Gravity.CENTER; setTextColor(0xFFB7C2D5.toInt())
+            })
+            setOnClickListener { action() }
+        }
+    }
+
+    private fun templateChip(label: String, selected: Boolean, action: () -> Unit): View {
+        val chip = TextView(this).apply {
+            text = label; textSize = 12f; gravity = Gravity.CENTER
+            setPadding(14, 8, 14, 8)
+            setTextColor(if (selected) Color.WHITE else 0xFFB7C2D5.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 30f
+                setColor(if (selected) 0xFF315A91.toInt() else 0xFF263247.toInt())
+                if (selected) setStroke(1, 0xFF79AFFF.toInt())
+            }
+            setOnClickListener { action() }
+        }
+        val lp = LinearLayout.LayoutParams(-2, 34)
+        lp.marginEnd = 8
+        chip.layoutParams = lp
+        return chip
     }
 
     private fun weight() = LinearLayout.LayoutParams(0, 60, 1f)
